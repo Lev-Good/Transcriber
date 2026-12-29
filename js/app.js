@@ -17,8 +17,11 @@
     duration: null,
     iterations: 3,
     globalMode: "flash",
+    globalCustomId: "",
     audioModels: Array(10).fill("flash"),
+    audioCustomIds: Array(10).fill(""),
     mergeModel: "pro",
+    mergeCustomId: "",
     audioPrompts: Array(10).fill(DEFAULT_FAST),
     mergePrompt: MERGE_PRO,
     drafts: [],
@@ -54,8 +57,11 @@
     Store.saveSettings({
       iterations: state.iterations,
       globalMode: state.globalMode,
+      globalCustomId: state.globalCustomId,
       audioModels: state.audioModels,
+      audioCustomIds: state.audioCustomIds,
       mergeModel: state.mergeModel,
+      mergeCustomId: state.mergeCustomId,
       dark: document.documentElement.classList.contains("dark"),
     });
   }
@@ -63,12 +69,51 @@
   function applySavedSettings() {
     const saved = Store.loadSettings();
     state.iterations = Math.min(10, Math.max(2, Number(saved.iterations) || 3));
-    state.globalMode = Models.resolveModeKey(saved.globalMode, "flash");
-    state.mergeModel = Models.resolveModeKey(saved.mergeModel, "pro");
-    state.audioModels = Array.from({ length: 10 }, (_, i) => Models.resolveModeKey(saved.audioModels?.[i], state.globalMode));
+    const globalSlot = Models.restoreSlot(saved.globalMode, saved.globalCustomId, "flash");
+    const mergeSlot = Models.restoreSlot(saved.mergeModel, saved.mergeCustomId, "pro");
+    state.globalMode = globalSlot.mode;
+    state.globalCustomId = globalSlot.customId;
+    state.mergeModel = mergeSlot.mode;
+    state.mergeCustomId = mergeSlot.customId;
+    state.audioModels = Array.from({ length: 10 }, (_, i) => {
+      const slot = Models.restoreSlot(saved.audioModels?.[i], saved.audioCustomIds?.[i], state.globalMode === "custom" ? "flash" : state.globalMode);
+      return slot.mode;
+    });
+    state.audioCustomIds = Array.from({ length: 10 }, (_, i) => {
+      const slot = Models.restoreSlot(saved.audioModels?.[i], saved.audioCustomIds?.[i], "flash");
+      return slot.customId;
+    });
     if (saved.dark) document.documentElement.classList.add("dark");
     $("iterations").value = String(state.iterations);
     $("iterationsValue").textContent = String(state.iterations);
+  }
+
+  function slotModel(mode, customId, fallback) {
+    return Models.getModel(mode, fallback, customId);
+  }
+
+  function customIdError(id) {
+    if (!Models.normalizeCustomId(id)) return "יש להזין מזהה מודל מותאם אישית.";
+    if (!Models.isValidCustomId(id)) return "מזהה המודל אינו תקין. השתמשו באותיות לועזיות, מספרים, נקודות ומקפים בלבד, למשל gemini-helium.";
+    return "";
+  }
+
+  function validateSelectedModels() {
+    if (state.globalMode === "custom") {
+      const error = customIdError(state.globalCustomId);
+      if (error) return error;
+    }
+    for (let i = 0; i < state.iterations; i++) {
+      if (state.audioModels[i] === "custom") {
+        const error = customIdError(state.audioCustomIds[i]);
+        if (error) return `חזרה ${i + 1}: ${error}`;
+      }
+    }
+    if (state.mergeModel === "custom") {
+      const error = customIdError(state.mergeCustomId);
+      if (error) return `מודל מסכם: ${error}`;
+    }
+    return "";
   }
 
   function renderModels() {
@@ -82,8 +127,10 @@
       btn.onclick = () => {
         state.globalMode = model.key;
         state.audioModels = Array(10).fill(model.key);
+        state.audioCustomIds = Array(10).fill("");
         state.audioPrompts = Array(10).fill(model.key === "pro" ? DEFAULT_DEEP : DEFAULT_FAST);
         state.mergeModel = model.key;
+        state.mergeCustomId = "";
         state.mergePrompt = model.key === "pro" ? MERGE_PRO : MERGE_FAST;
         persistSettings();
         renderModels();
@@ -91,13 +138,53 @@
       };
       wrap.appendChild(btn);
     });
-    $("modelHelp").textContent = "Lite 3.5 לחסכון, Helium לתמלול שוטף, Carbon להשוואה מעמיקה. אפשר לערבב מודלים בהגדרות המתקדמות.";
+    const customBtn = document.createElement("button");
+    customBtn.type = "button";
+    customBtn.className = "model-card" + (state.globalMode === "custom" ? " active" : "");
+    customBtn.innerHTML = `<strong>מותאם אישית</strong><small>הזנת מזהה ידנית</small>`;
+    customBtn.onclick = () => {
+      state.globalMode = "custom";
+      state.audioModels = Array(10).fill("custom");
+      state.audioCustomIds = Array(10).fill(state.globalCustomId);
+      state.mergeModel = "custom";
+      state.mergeCustomId = state.globalCustomId;
+      persistSettings();
+      renderModels();
+      renderAdvanced();
+    };
+    wrap.appendChild(customBtn);
+    const existingInput = $("globalCustomInput");
+    if (existingInput) existingInput.remove();
+    if (state.globalMode === "custom") {
+      const input = document.createElement("input");
+      input.id = "globalCustomInput";
+      input.className = "custom-model-input";
+      input.placeholder = "למשל gemini-3.8-flash";
+      input.value = state.globalCustomId;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.oninput = () => {
+        state.globalCustomId = Models.normalizeCustomId(input.value);
+        state.audioCustomIds = Array(10).fill(state.globalCustomId);
+        state.mergeCustomId = state.globalCustomId;
+        persistSettings();
+        document.querySelectorAll("[data-iter-custom]").forEach((slotInput) => {
+          slotInput.value = state.globalCustomId;
+        });
+        if ($("mergeCustomInput")) $("mergeCustomInput").value = state.globalCustomId;
+      };
+      input.onblur = () => {
+        input.value = state.globalCustomId;
+      };
+      wrap.after(input);
+    }
+    $("modelHelp").textContent = "Lite 3.5 לחסכון, Helium לתמלול שוטף, Carbon להשוואה מעמיקה. אפשר גם להזין מזהה מודל ידנית, או לערבב מודלים בהגדרות המתקדמות.";
   }
 
   function modelOptions(selected) {
     return Object.values(Models.GEMINI_MODELS)
       .map((model) => `<option value="${model.key}" ${selected === model.key ? "selected" : ""}>${model.label}</option>`)
-      .join("");
+      .join("") + `<option value="custom" ${selected === "custom" ? "selected" : ""}>מודל מותאם אישית</option>`;
   }
 
   function renderAdvanced() {
@@ -108,6 +195,7 @@
           <strong>חזרה ${i + 1}</strong>
           <select data-iter-model="${i}">${modelOptions(state.audioModels[i])}</select>
         </div>
+        ${state.audioModels[i] === "custom" ? `<input class="custom-model-input" data-iter-custom="${i}" dir="ltr" placeholder="מזהה מודל, למשל gemini-3.8-flash" value="${Text.escapeHtml(state.audioCustomIds[i] || "")}">` : ""}
         <textarea data-iter-prompt="${i}">${Text.escapeHtml(state.audioPrompts[i])}</textarea>
       </div>
     `).join("");
@@ -116,6 +204,7 @@
       <div class="field">
         <label>מודל מסכם</label>
         <select id="mergeModelSelect">${modelOptions(state.mergeModel)}</select>
+        ${state.mergeModel === "custom" ? `<input class="custom-model-input" id="mergeCustomInput" dir="ltr" placeholder="מזהה מודל, למשל gemini-4-neon" value="${Text.escapeHtml(state.mergeCustomId || "")}">` : ""}
       </div>
       <div class="field">
         <label>הנחיית איחוד והשוואה</label>
@@ -125,10 +214,17 @@
     box.querySelectorAll("[data-iter-model]").forEach((select) => {
       select.onchange = () => {
         const i = Number(select.dataset.iterModel);
-        state.audioModels[i] = Models.resolveModeKey(select.value, "flash");
+        state.audioModels[i] = select.value === "custom" ? "custom" : Models.resolveModeKey(select.value, "flash");
+        if (state.audioModels[i] !== "custom") state.audioCustomIds[i] = "";
         state.audioPrompts[i] = state.audioModels[i] === "pro" ? DEFAULT_DEEP : DEFAULT_FAST;
         persistSettings();
         renderAdvanced();
+      };
+    });
+    box.querySelectorAll("[data-iter-custom]").forEach((input) => {
+      input.oninput = () => {
+        state.audioCustomIds[Number(input.dataset.iterCustom)] = Models.normalizeCustomId(input.value);
+        persistSettings();
       };
     });
     box.querySelectorAll("[data-iter-prompt]").forEach((area) => {
@@ -137,11 +233,18 @@
       };
     });
     $("mergeModelSelect").onchange = (event) => {
-      state.mergeModel = Models.resolveModeKey(event.target.value, "pro");
+      state.mergeModel = event.target.value === "custom" ? "custom" : Models.resolveModeKey(event.target.value, "pro");
+      if (state.mergeModel !== "custom") state.mergeCustomId = "";
       state.mergePrompt = state.mergeModel === "pro" ? MERGE_PRO : MERGE_FAST;
       persistSettings();
       renderAdvanced();
     };
+    if ($("mergeCustomInput")) {
+      $("mergeCustomInput").oninput = (event) => {
+        state.mergeCustomId = Models.normalizeCustomId(event.target.value);
+        persistSettings();
+      };
+    }
     $("mergePromptInput").oninput = (event) => {
       state.mergePrompt = event.target.value;
     };
@@ -269,8 +372,11 @@
       : "אתה עוזר וירטואלי מומחה לתמלול טקסטים תורניים, שיעורי תורה, גמרא והלכה. שמור על שפה נקייה ומכובדת, ודייק במונחים.";
   }
 
-  async function transcribeSource(source, prompt, modeKey, signal) {
-    const model = Models.getModel(modeKey, "flash");
+  async function transcribeSource(source, prompt, modeKey, customId, signal) {
+    const model = slotModel(modeKey, customId, "flash");
+    if (modeKey === "custom" && !Models.isValidCustomId(model.id)) {
+      throw new Error(customIdError(model.id));
+    }
     const chunkNote = source.start != null
       ? `\nזהו קטע מתוך שיעור ארוך, מהשנייה ${Math.floor(source.start)} עד ${Math.floor(source.end)}. תמלל רק את מה שנאמר בקטע זה.`
       : "";
@@ -285,7 +391,10 @@
   }
 
   async function mergeSource(source, drafts, signal) {
-    const model = Models.getModel(state.mergeModel, "pro");
+    const model = slotModel(state.mergeModel, state.mergeCustomId, "pro");
+    if (state.mergeModel === "custom" && !Models.isValidCustomId(model.id)) {
+      throw new Error(`מודל מסכם: ${customIdError(model.id)}`);
+    }
     let prompt = `להלן ${drafts.length} גרסאות של תמלול של קובץ השמע המצורף לבקשה זו.\n\n${state.mergePrompt}\n\n--- גרסאות התמלול לבדיקה והשוואה מול השמע ---\n`;
     drafts.forEach((text, index) => {
       prompt += `\n>>> תחילת גרסה ${index + 1} <<<\n${text}\n>>> סוף גרסה ${index + 1} <<<\n`;
@@ -306,6 +415,11 @@
       showBanner("יש לבחור קובץ ולהזין מפתח API בהגדרות.", "error");
       return;
     }
+    const modelError = validateSelectedModels();
+    if (modelError) {
+      showBanner(modelError, "error");
+      return;
+    }
     state.abort = new AbortController();
     state.uploadedFiles = [];
     state.startedAt = Date.now();
@@ -321,7 +435,7 @@
       const sources = await prepareAudioSources(state.abort.signal);
       const iterationTexts = Array.from({ length: state.iterations }, () => []);
       state.drafts = Array.from({ length: state.iterations }, (_, i) => ({
-        title: `גרסה ${i + 1} · ${Models.getModel(state.audioModels[i]).label}`,
+        title: `גרסה ${i + 1} · ${slotModel(state.audioModels[i], state.audioCustomIds[i], "flash").label}`,
         statusLabel: "ממתין",
         percent: 0,
         text: "",
@@ -339,6 +453,7 @@
             sources[s],
             state.audioPrompts[i] || DEFAULT_FAST,
             state.audioModels[i] || "flash",
+            state.audioCustomIds[i] || "",
             state.abort.signal
           );
           iterationTexts[i].push(piece);
@@ -353,7 +468,7 @@
       }
 
       const mergedPieces = [];
-      state.drafts.push({ title: `סנכרון סופי · ${Models.getModel(state.mergeModel).label}`, statusLabel: "מעבד...", percent: 10, text: "" });
+      state.drafts.push({ title: `סנכרון סופי · ${slotModel(state.mergeModel, state.mergeCustomId, "pro").label}`, statusLabel: "מעבד...", percent: 10, text: "" });
       renderProgress();
       for (let s = 0; s < sources.length; s++) {
         const pieceDrafts = iterationTexts.map((parts) => parts[s]);
@@ -397,7 +512,7 @@
     const drafts = state.iterationTexts || [];
     $("compareGrid").innerHTML = drafts.map((text, i) => `
       <article class="compare-col">
-        <header>גרסה ${i + 1} · ${Models.getModel(state.audioModels[i]).label}</header>
+        <header>גרסה ${i + 1} · ${slotModel(state.audioModels[i], state.audioCustomIds[i], "flash").label}</header>
         <div class="compare-body">${i === 0 ? Text.escapeHtml(text) : Text.renderDiffHtml(drafts[0], text)}</div>
       </article>
     `).join("");
@@ -536,7 +651,10 @@
       persistSettings();
       renderAdvanced();
     };
-    $("advancedToggle").onclick = () => $("advancedBox").classList.toggle("hidden");
+    $("advancedToggle").onclick = () => {
+      renderAdvanced();
+      $("advancedBox").classList.toggle("hidden");
+    };
     $("dropzone").onclick = () => $("fileInput").click();
     $("fileInput").onchange = (event) => setFile(event.target.files[0]);
     ["dragenter", "dragover"].forEach((name) => {

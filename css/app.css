@@ -150,7 +150,18 @@ a { color: var(--brand-2); }
 }
 .field textarea { min-height: 90px; resize: vertical; }
 
-.model-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.model-picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.custom-model-input {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  direction: ltr;
+  text-align: left;
+}
 .model-card {
   border: 1px solid var(--line);
   background: var(--bg);

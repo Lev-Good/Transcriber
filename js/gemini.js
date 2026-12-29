@@ -2,16 +2,23 @@
   const API_ROOT = "https://generativelanguage.googleapis.com/v1beta";
   const UPLOAD_ROOT = "https://generativelanguage.googleapis.com/upload/v1beta/files";
 
-  function hebrewError(status, payload, fallback) {
+  function hebrewError(status, payload, fallback, modelId) {
     const apiMessage = payload?.error?.message || "";
+    const modelLabel = modelId ? `"${modelId}"` : "המבוקש";
     if (status === 429) {
       return "חריגה ממכסת השימוש של המפתח (שגיאה 429). המתינו דקה ונסו שוב, או עברו למודל Lite/Helium בהגדרות.";
     }
-    if (status === 401 || status === 403 || /API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(apiMessage)) {
+    if (/API key not valid|API_KEY_INVALID/i.test(apiMessage) || status === 401) {
       return "מפתח ה-API שגוי או שאין לו הרשאה. פתחו הגדרות, הדביקו מפתח מלא מ-Google AI Studio ונסו שוב.";
     }
-    if (status === 404 || /not found|NOT_FOUND/i.test(apiMessage)) {
-      return "המודל המבוקש לא נמצא בשרתי גוגל. רעננו את הדף כדי לטעון את רשימת המודלים העדכנית.";
+    if (status === 404 || /not found|NOT_FOUND|is not found for API version/i.test(apiMessage)) {
+      return `המודל ${modelLabel} לא נמצא בשרתי גוגל. בדקו את מזהה המודל או בחרו מודל מהרשימה.`;
+    }
+    if (status === 403 || /PERMISSION_DENIED|not have access|does not have access/i.test(apiMessage)) {
+      return `אין גישה למודל ${modelLabel}. ייתכן שהמפתח אינו מורשה למודל זה, או שהמודל אינו זמין בפרויקט.`;
+    }
+    if (status === 400 && /model/i.test(apiMessage)) {
+      return `גוגל דחתה את מזהה המודל ${modelLabel}. בדקו את האיות ונסו שוב.`;
     }
     if (status === 413 || /too large|payload/i.test(apiMessage)) {
       return "הקובץ גדול מדי לשליחה ישירה. המערכת תנסה לפצל או להעלות אותו מחדש.";
@@ -39,7 +46,7 @@
         const response = await fetch(url, options);
         if (!response.ok) {
           const payload = await parseJsonSafe(response);
-          const error = new Error(hebrewError(response.status, payload));
+          const error = new Error(hebrewError(response.status, payload, undefined, options.modelId));
           error.status = response.status;
           error.payload = payload;
           if ([400, 401, 403, 404, 413, 429].includes(response.status) || i === retries - 1) {
@@ -96,6 +103,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         signal,
+        modelId: model.id,
       });
       const data = await response.json();
       const text = extractText(data);
@@ -109,6 +117,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
           signal,
+          modelId: model.id,
         });
         const data = await response.json();
         const text = extractText(data);
