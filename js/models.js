@@ -45,13 +45,60 @@
   function resolveModeKey(value, fallback) {
     const safeFallback = GEMINI_MODELS[fallback] ? fallback : "flash";
     if (!value) return safeFallback;
+    if (value === "custom") return "custom";
     if (GEMINI_MODELS[value]) return value;
     if (LEGACY_MODEL_IDS[value]) return LEGACY_MODEL_IDS[value];
     const match = Object.values(GEMINI_MODELS).find((model) => model.id === value);
     return match ? match.key : safeFallback;
   }
 
-  function getModel(value, fallback) {
+  function normalizeCustomId(value) {
+    return String(value || "")
+      .trim()
+      .replace(/^models\//i, "")
+      .toLowerCase();
+  }
+
+  function isValidCustomId(value) {
+    const id = normalizeCustomId(value);
+    return /^[a-z0-9][a-z0-9._-]{1,80}$/.test(id);
+  }
+
+  function findPresetKeyById(value) {
+    const id = normalizeCustomId(value);
+    const match = Object.values(GEMINI_MODELS).find((model) => model.id === id);
+    return match ? match.key : "";
+  }
+
+  function restoreSlot(mode, customId, fallback) {
+    if (mode === "custom") {
+      return { mode: "custom", customId: normalizeCustomId(customId) };
+    }
+    if (GEMINI_MODELS[mode]) {
+      return { mode, customId: normalizeCustomId(customId) };
+    }
+    if (LEGACY_MODEL_IDS[mode]) {
+      return { mode: LEGACY_MODEL_IDS[mode], customId: "" };
+    }
+    const preset = findPresetKeyById(mode);
+    if (preset) return { mode: preset, customId: "" };
+    if (isValidCustomId(mode)) {
+      return { mode: "custom", customId: normalizeCustomId(mode) };
+    }
+    return { mode: resolveModeKey(fallback, "flash"), customId: "" };
+  }
+
+  function getModel(value, fallback, customId) {
+    if (value === "custom") {
+      const id = normalizeCustomId(customId);
+      return {
+        key: "custom",
+        id,
+        label: id || "מותאם אישית",
+        hint: "מזהה שהוזן ידנית",
+        thinkingLevel: "HIGH",
+      };
+    }
     return GEMINI_MODELS[resolveModeKey(value, fallback)];
   }
 
@@ -59,6 +106,10 @@
     GEMINI_MODELS,
     LEGACY_MODEL_IDS,
     resolveModeKey,
+    normalizeCustomId,
+    isValidCustomId,
+    findPresetKeyById,
+    restoreSlot,
     getModel,
   };
 })(window);
