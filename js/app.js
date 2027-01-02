@@ -313,7 +313,7 @@
 
     if (!needsChunk) {
       try {
-        const uploaded = await Gemini.uploadFile(state.apiKey, state.file, state.file.name, mimeType, signal);
+        const uploaded = await Gemini.uploadFile(state.apiKey, state.file, mimeType, signal);
         state.uploadedFiles.push(uploaded.name);
         sources.push({ mimeType: uploaded.mimeType || mimeType, fileUri: uploaded.uri, label: "הקלטה מלאה" });
         return sources;
@@ -347,7 +347,7 @@
           end: chunk.end,
         });
       } else {
-        const uploaded = await Gemini.uploadFile(state.apiKey, chunk.blob, `${state.file.name}-${chunk.index}.wav`, "audio/wav", signal);
+        const uploaded = await Gemini.uploadFile(state.apiKey, chunk.blob, "audio/wav", signal);
         state.uploadedFiles.push(uploaded.name);
         sources.push({
           mimeType: "audio/wav",

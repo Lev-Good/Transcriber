@@ -139,12 +139,13 @@
     throw new Error("העלאת הקובץ לגוגל ארכה זמן רב מדי.");
   }
 
-  async function uploadFile(apiKey, blob, displayName, mimeType, signal) {
+  async function uploadFile(apiKey, blob, mimeType, signal) {
     const response = await fetch(`${UPLOAD_ROOT}?key=${encodeURIComponent(apiKey)}&uploadType=media`, {
       method: "POST",
       headers: {
         "Content-Type": mimeType || "application/octet-stream",
-        "X-Goog-Upload-File-Name": displayName || "shiur-audio",
+        // Header values must be Latin-1, so a Hebrew file name here makes fetch() throw. Keep this constant.
+        "X-Goog-Upload-File-Name": "shiur-audio",
       },
       body: blob,
       signal,
